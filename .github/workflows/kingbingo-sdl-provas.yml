@@ -1,0 +1,32 @@
+# Provas da matematica dos jogos do Super Bingos no processador do iPhone (arm64), num Mac do GitHub. O pacote vem do nosso
+# servidor; o registro so mostra o placar. Nao publica nada. So dispara sob pedido.
+name: Super Bingos SDL provas arm64
+
+on:
+  workflow_dispatch:
+    inputs:
+      pacote:
+        description: "Arquivo do pacote das provas no servidor"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  provas:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Ferramentas
+        run: |
+          brew install sdl2 sdl2_image sdl2_ttf pkgconf > brew.log 2>&1 || tail -3 brew.log
+          uname -m; clang++ --version | head -1
+      - name: Baixar e rodar
+        env:
+          CHAVE_BUILD: ${{ secrets.CHAVE_BUILD_CHERRY }}
+          PACOTE: ${{ inputs.pacote }}
+        run: |
+          set -e
+          curl -fsSL --retry 3 -H "X-Chave-Build: $CHAVE_BUILD" -o p.tar.gz "https://jogosonline.top/_build/cherry-ios/$PACOTE"
+          tar -xzf p.tar.gz
+          bash provas/provas_arm.sh
