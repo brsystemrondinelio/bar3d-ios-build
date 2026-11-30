@@ -75,8 +75,10 @@ jobs:
         run: |
           cd SuperBingos
           bash ios/baixa_terceiros.sh "$PWD/terceiros_ios"
+          SDK=iphoneos; [ "$DESTINO" = simulador ] && SDK=iphonesimulator
+          bash ios/compila_sdl.sh "$PWD/terceiros_ios" $SDK
 
-      - name: Projeto Xcode (CMake) e AdMob (CocoaPods)
+      - name: Projeto Xcode (CMake)
         run: |
           set -e
           cd SuperBingos
@@ -85,12 +87,6 @@ jobs:
           cmake -G Xcode -B xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES=arm64 \
                 -DKB_BUILD="$BUILD" -DANUNCIOS_REAIS=$REAIS > cmake.log 2>&1 || { grep -A6 -E "CMake Error" cmake.log | head -60; exit 1; }
           grep "anuncios:" cmake.log
-          # O CMake grava as opcoes de ligacao sem $(inherited): sem isto os pods nao entram no app.
-          grep -c 'inherited' xcode/SuperBingos.xcodeproj/project.pbxproj || true
-          cp ios/Podfile Podfile
-          sed -i '' "s#File.expand_path('xcode/SuperBingos.xcodeproj', __dir__ + '/..')#'xcode/SuperBingos.xcodeproj'#" Podfile
-          pod install
-          ls -d *.xcworkspace
 
       - name: Ferramentas de assinatura e envio
         if: inputs.destino != 'simulador'
@@ -118,7 +114,7 @@ jobs:
         run: |
           set -o pipefail
           cd SuperBingos
-          xcode-project build-ipa --workspace SuperBingos.xcworkspace --scheme SuperBingos > ../xcode.log 2>&1 || {
+          xcode-project build-ipa --project xcode/SuperBingos.xcodeproj --scheme SuperBingos > ../xcode.log 2>&1 || {
             grep -hE "error:|Undefined symbols|ld: |duplicate symbol" ../xcode.log /tmp/xcodebuild_logs/*.log | sed "s#$PWD/##g" | sort -u | head -60; exit 1; }
           tail -3 ../xcode.log
 
@@ -161,7 +157,7 @@ jobs:
         run: |
           set -o pipefail
           cd SuperBingos
-          xcodebuild -workspace SuperBingos.xcworkspace -scheme SuperBingos -configuration Debug -sdk iphonesimulator \
+          xcodebuild -project xcode/SuperBingos.xcodeproj -scheme SuperBingos -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath ../dd CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
             build > ../xcode.log 2>&1 || {
             grep -hE "error:|Undefined symbols|ld: |duplicate symbol|\", referenced from" ../xcode.log | sed "s#$PWD/##g" | sort -u | head -80; exit 1; }
