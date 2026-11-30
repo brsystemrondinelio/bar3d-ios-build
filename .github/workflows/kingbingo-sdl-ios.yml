@@ -1,0 +1,190 @@
+# Super Bingos Classicos (C++20 + SDL2) no iPhone/iPad, compilado num Mac do GitHub (pedido do dono, 30/11/2026).
+# Nao contem o jogo nem chaves: o pacote vem do nosso servidor com a chave guardada nos Segredos. So dispara sob pedido.
+#   destino = simulador    compila sem assinar, joga no iPhone e no iPad simulados e guarda as fotos
+#   destino = testflight   anuncios de TESTE do Google, assina e envia ao TestFlight (grupo interno; nao vai a revisao)
+#   destino = loja         anuncios REAIS da R7 (so com a confirmacao LOJA): o build que um dia vai a App Store
+# O conjunto de anuncios sai do destino (nao ha outra chave) e e conferido no Info.plist e no programa antes de enviar.
+name: Super Bingos SDL iPhone
+
+on:
+  workflow_dispatch:
+    inputs:
+      pacote:
+        description: "Arquivo do pacote no servidor (ex.: kingbingo_sdl_5.0_44.tar.gz)"
+        required: true
+      destino:
+        description: "Para onde vai o build"
+        type: choice
+        options: [simulador, testflight, loja]
+        default: simulador
+      build:
+        description: "Numero do build (sempre acima do ultimo enviado)"
+        default: "44"
+      confirmacao:
+        description: "So para destino=loja: escreva LOJA"
+        default: ""
+      aparelhos:
+        description: "So no simulador: aparelhos separados por ;"
+        default: "iPhone 16 Pro;iPad Pro 13-inch (M4)"
+      filtro:
+        description: "So no simulador: -only-testing (vazio = todos os testes)"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 150
+    env:
+      BUNDLE_ID: com.r7developers.kingbingo
+      DESTINO: ${{ inputs.destino }}
+      BUILD: ${{ inputs.build }}
+      APARELHOS: ${{ inputs.aparelhos }}
+      FILTRO: ${{ inputs.filtro }}
+    steps:
+      - name: Conferir o destino
+        env:
+          CONFIRMACAO: ${{ inputs.confirmacao }}
+        run: |
+          if [ "$DESTINO" = loja ] && [ "$CONFIRMACAO" != LOJA ]; then echo "destino loja sem a confirmacao"; exit 1; fi
+          if [ "$DESTINO" = loja ]; then echo "ANUNCIOS=reais" >> "$GITHUB_ENV"; else echo "ANUNCIOS=teste" >> "$GITHUB_ENV"; fi
+
+      - name: Xcode 26 (o SDL2 ainda nao usa o ciclo de cenas que o SDK do iOS 27 exige)
+        run: |
+          ls -d /Applications/Xcode_*.app
+          NOVO=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$NOVO/Contents/Developer"
+          xcodebuild -version
+          cmake --version | head -1
+          xcrun simctl list runtimes | grep iOS || true
+
+      - name: Baixar o pacote do servidor
+        env:
+          CHAVE_BUILD: ${{ secrets.CHAVE_BUILD_CHERRY }}
+          PACOTE: ${{ inputs.pacote }}
+        run: |
+          set -e
+          curl -fsSL --retry 3 -H "X-Chave-Build: $CHAVE_BUILD" -o projeto.tar.gz "https://jogosonline.top/_build/cherry-ios/$PACOTE"
+          tar -xzf projeto.tar.gz
+          rm projeto.tar.gz
+          ls SuperBingos
+
+      - name: Bibliotecas de terceiros (SHA conferido)
+        run: |
+          cd SuperBingos
+          bash ios/baixa_terceiros.sh "$PWD/terceiros_ios"
+
+      - name: Projeto Xcode (CMake) e AdMob (CocoaPods)
+        run: |
+          set -e
+          cd SuperBingos
+          SDK=iphoneos; [ "$DESTINO" = simulador ] && SDK=iphonesimulator
+          REAIS=OFF; [ "$DESTINO" = loja ] && REAIS=ON
+          cmake -G Xcode -B xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES=arm64 \
+                -DKB_BUILD="$BUILD" -DANUNCIOS_REAIS=$REAIS > cmake.log 2>&1 || { grep -A6 -E "CMake Error" cmake.log | head -60; exit 1; }
+          grep "anuncios:" cmake.log
+          # O CMake grava as opcoes de ligacao sem $(inherited): sem isto os pods nao entram no app.
+          grep -c 'inherited' xcode/SuperBingos.xcodeproj/project.pbxproj || true
+          cp ios/Podfile Podfile
+          sed -i '' "s#File.expand_path('xcode/SuperBingos.xcodeproj', __dir__ + '/..')#'xcode/SuperBingos.xcodeproj'#" Podfile
+          pod install
+          ls -d *.xcworkspace
+
+      - name: Ferramentas de assinatura e envio
+        if: inputs.destino != 'simulador'
+        run: |
+          python3 -m venv "$HOME/cm"
+          "$HOME/cm/bin/pip" install --quiet codemagic-cli-tools
+          echo "$HOME/cm/bin" >> "$GITHUB_PATH"
+
+      - name: Assinatura (certificado e perfil na Apple)
+        if: inputs.destino != 'simulador'
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.ASC_KEY_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.ASC_KEY_P8 }}
+          CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+        run: |
+          set -e
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles --project SuperBingos/xcode/SuperBingos.xcodeproj
+
+      - name: Compilar o .ipa
+        if: inputs.destino != 'simulador'
+        run: |
+          set -o pipefail
+          cd SuperBingos
+          xcode-project build-ipa --workspace SuperBingos.xcworkspace --scheme SuperBingos > ../xcode.log 2>&1 || {
+            grep -hE "error:|Undefined symbols|ld: |duplicate symbol" ../xcode.log /tmp/xcodebuild_logs/*.log | sed "s#$PWD/##g" | sort -u | head -60; exit 1; }
+          tail -3 ../xcode.log
+
+      - name: Conferir o que esta dentro do .ipa (anuncios, versao, tamanho)
+        if: inputs.destino != 'simulador'
+        run: |
+          set -e
+          IPA=$(ls SuperBingos/build/ios/ipa/*.ipa | head -1)
+          rm -rf abre && mkdir abre && unzip -q "$IPA" -d abre
+          APP=$(ls -d abre/Payload/*.app | head -1)
+          PB=/usr/libexec/PlistBuddy
+          echo "versao $($PB -c 'Print CFBundleShortVersionString' "$APP/Info.plist") build $($PB -c 'Print CFBundleVersion' "$APP/Info.plist") SDK $($PB -c 'Print DTSDKName' "$APP/Info.plist") minimo $($PB -c 'Print MinimumOSVersion' "$APP/Info.plist")"
+          NOME=$($PB -c 'Print KBAnuncios' "$APP/Info.plist")
+          echo "conjunto de anuncios no plist: $NOME (esperado $ANUNCIOS)"
+          test "$NOME" = "$ANUNCIOS"
+          BIN="$APP/$($PB -c 'Print CFBundleExecutable' "$APP/Info.plist")"
+          tem() { grep -a -q "$1" "$BIN" && echo sim || echo nao; }
+          T1=$(tem 'ca-app-pub-3940256099942544/4411468910'); T2=$(tem 'ca-app-pub-3940256099942544/1712485313')
+          R1=$(tem 'ca-app-pub-5195922495232355/3645915826'); R2=$(tem 'ca-app-pub-5195922495232355/1019752481')
+          echo "no programa: teste $T1 $T2, reais $R1 $R2"
+          if [ "$ANUNCIOS" = teste ]; then test "$T1$T2$R1$R2" = simsimnaonao; else test "$T1$T2$R1$R2" = naonaosimsim; fi
+          ls -l "$IPA" | awk '{printf "Tamanho do .ipa: %.1f MB\n", $5/1048576}'
+          du -sm "$APP" | awk '{print "App aberto: " $1 " MB"}'
+          ls -l "$BIN" | awk '{printf "Programa: %.1f MB\n", $5/1048576}'
+          find "$APP" -name "PrivacyInfo.xcprivacy" | sed "s#$APP/##"
+          find "$APP" -maxdepth 1 | sed "s#$APP/##" | sort | tr '\n' ' '
+          lipo -archs "$BIN"
+
+      - name: Enviar ao TestFlight
+        if: inputs.destino != 'simulador'
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.ASC_KEY_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          app-store-connect publish --path SuperBingos/build/ios/ipa/*.ipa
+
+      - name: Compilar para o simulador
+        if: inputs.destino == 'simulador'
+        run: |
+          set -o pipefail
+          cd SuperBingos
+          xcodebuild -workspace SuperBingos.xcworkspace -scheme SuperBingos -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ../dd CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            build > ../xcode.log 2>&1 || {
+            grep -hE "error:|Undefined symbols|ld: |duplicate symbol|\", referenced from" ../xcode.log | sed "s#$PWD/##g" | sort -u | head -80; exit 1; }
+          tail -1 ../xcode.log
+          du -sm $(find .. -name SuperBingos.app -maxdepth 8 | head -1)
+
+      - name: Jogar no simulador e fotografar
+        if: inputs.destino == 'simulador'
+        run: |
+          brew install xcodegen > /dev/null 2>&1
+          APP=$(find "$PWD" -name SuperBingos.app -maxdepth 8 | head -1)
+          (cd SuperBingos/ios/teste_ui && xcodegen generate > /dev/null)
+          mkdir -p fotos
+          echo "$APARELHOS" | tr ';' '\n' | while read -r TIPO; do
+            echo "== $TIPO"
+            bash SuperBingos/ios/teste_ui/roda.sh "$TIPO" "$APP" "$PWD/fotos/$(echo "$TIPO" | tr -cd 'A-Za-z0-9')" "$FILTRO" < /dev/null || true
+          done
+          ls fotos/*
+
+      - name: Guardar as fotos e os registros do dedo
+        if: always() && inputs.destino == 'simulador'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fotos
+          path: fotos/
+          retention-days: 1
