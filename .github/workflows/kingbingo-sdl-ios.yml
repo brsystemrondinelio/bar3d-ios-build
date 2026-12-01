@@ -29,6 +29,9 @@ on:
       filtro:
         description: "So no simulador: -only-testing (vazio = todos os testes)"
         default: ""
+      servidor:
+        description: "Endereco do servidor (vazio = sem servidor; testflight so aceita kingbingo-teste)"
+        default: ""
 
 permissions:
   contents: read
@@ -43,12 +46,14 @@ jobs:
       BUILD: ${{ inputs.build }}
       APARELHOS: ${{ inputs.aparelhos }}
       FILTRO: ${{ inputs.filtro }}
+      SERVIDOR: ${{ inputs.servidor }}
     steps:
       - name: Conferir o destino
         env:
           CONFIRMACAO: ${{ inputs.confirmacao }}
         run: |
           if [ "$DESTINO" = loja ] && [ "$CONFIRMACAO" != LOJA ]; then echo "destino loja sem a confirmacao"; exit 1; fi
+          if [ "$DESTINO" = testflight ] && [ -n "$SERVIDOR" ] && ! echo "$SERVIDOR" | grep -q '^https://jogosonline.top/kingbingo-teste/'; then echo "testflight so com o servidor de teste"; exit 1; fi
           if [ "$DESTINO" = loja ]; then echo "ANUNCIOS=reais" >> "$GITHUB_ENV"; else echo "ANUNCIOS=teste" >> "$GITHUB_ENV"; fi
 
       - name: Xcode 26 (o SDL2 ainda nao usa o ciclo de cenas que o SDK do iOS 27 exige)
@@ -85,7 +90,7 @@ jobs:
           SDK=iphoneos; [ "$DESTINO" = simulador ] && SDK=iphonesimulator
           REAIS=OFF; [ "$DESTINO" = loja ] && REAIS=ON
           cmake -G Xcode -B xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES=arm64 \
-                -DKB_BUILD="$BUILD" -DANUNCIOS_REAIS=$REAIS > cmake.log 2>&1 || { grep -A6 -E "CMake Error" cmake.log | head -60; exit 1; }
+                -DKB_BUILD="$BUILD" -DANUNCIOS_REAIS=$REAIS -DKB_SERVIDOR="$SERVIDOR" > cmake.log 2>&1 || { grep -A6 -E "CMake Error" cmake.log | head -60; exit 1; }
           grep "anuncios:" cmake.log
 
       - name: Ferramentas de assinatura e envio
@@ -136,6 +141,12 @@ jobs:
           R1=$(tem 'ca-app-pub-5195922495232355/3645915826'); R2=$(tem 'ca-app-pub-5195922495232355/1019752481')
           echo "no programa: teste $T1 $T2, reais $R1 $R2"
           if [ "$ANUNCIOS" = teste ]; then test "$T1$T2$R1$R2" = simsimnaonao; else test "$T1$T2$R1$R2" = naonaosimsim; fi
+          NO_PLIST=$($PB -c 'Print KBServidor' "$APP/Info.plist" 2>/dev/null || true)
+          echo "servidor no plist: $NO_PLIST (pedido: $SERVIDOR)"
+          test "$NO_PLIST" = "$SERVIDOR"
+          if [ "$DESTINO" = loja ] && echo "$NO_PLIST" | grep -q teste; then echo "servidor de teste na loja"; exit 1; fi
+          codesign -d --entitlements - --xml "$APP" 2>/dev/null | grep -q com.apple.developer.applesignin
+          echo "Entrar com a Apple: assinado"
           ls -l "$IPA" | awk '{printf "Tamanho do .ipa: %.1f MB\n", $5/1048576}'
           du -sm "$APP" | awk '{print "App aberto: " $1 " MB"}'
           ls -l "$BIN" | awk '{printf "Programa: %.1f MB\n", $5/1048576}'
