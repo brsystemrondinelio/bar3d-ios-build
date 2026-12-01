@@ -132,7 +132,7 @@ jobs:
           test "$NOME" = "$ANUNCIOS"
           BIN="$APP/$($PB -c 'Print CFBundleExecutable' "$APP/Info.plist")"
           tem() { grep -a -q "$1" "$BIN" && echo sim || echo nao; }
-          T1=$(tem 'ca-app-pub-3940256099942544/4411468910'); T2=$(tem 'ca-app-pub-3940256099942544/1712485313')
+          T1=$(tem 'ca-app-pub-3940256099942544/5135589807'); T2=$(tem 'ca-app-pub-3940256099942544/1712485313')
           R1=$(tem 'ca-app-pub-5195922495232355/3645915826'); R2=$(tem 'ca-app-pub-5195922495232355/1019752481')
           echo "no programa: teste $T1 $T2, reais $R1 $R2"
           if [ "$ANUNCIOS" = teste ]; then test "$T1$T2$R1$R2" = simsimnaonao; else test "$T1$T2$R1$R2" = naonaosimsim; fi
