@@ -1,0 +1,35 @@
+# Comparacao do intersticial de TESTE do Google num app minimo (so simulador; nada e assinado nem enviado).
+name: Teste de anuncio
+on:
+  workflow_dispatch:
+    inputs:
+      tipo:
+        default: "iPhone 16 Pro"
+permissions:
+  contents: read
+jobs:
+  ab:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      TIPO: ${{ inputs.tipo }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          NOVO=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$NOVO/Contents/Developer"
+          brew install xcodegen > /dev/null 2>&1
+          cd teste_anuncio
+          bash baixa.sh
+          find GoogleMobileAds.xcframework/ios-arm64_x86_64-simulator -maxdepth 2 | head -30
+          xcodegen generate
+          xcodebuild -project AnuncioAB.xcodeproj -scheme AnuncioAB -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath dd CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build > x.log 2>&1 || { grep -E "error:|Undefined|referenced from" x.log | sort -u | head -30; exit 1; }
+          bash roda.sh "$(find "$PWD/dd" -name AnuncioAB.app | head -1)" "$PWD/fotos"
+          ls fotos | wc -l
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ab
+          path: teste_anuncio/fotos/
+          retention-days: 1

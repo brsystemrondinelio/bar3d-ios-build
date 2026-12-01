@@ -1,0 +1,26 @@
+name: AnuncioAB
+options:
+  deploymentTarget: { iOS: "15.0" }
+targets:
+  AnuncioAB:
+    type: application
+    platform: iOS
+    sources: [main.m]
+    info:
+      path: Info.plist
+      properties:
+        GADApplicationIdentifier: ca-app-pub-3940256099942544~1458002511
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teste.anuncioab
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CLANG_ENABLE_OBJC_ARC: YES
+        CLANG_ENABLE_MODULES: YES
+        FRAMEWORK_SEARCH_PATHS: ["$(SRCROOT)/GoogleMobileAds.xcframework/ios-arm64_x86_64-simulator", "$(SRCROOT)/UserMessagingPlatform.xcframework/ios-arm64_x86_64-simulator"]
+        LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME)", "/usr/lib/swift"]
+        LD_RUNPATH_SEARCH_PATHS: ["/usr/lib/swift", "@executable_path/Frameworks"]
+        OTHER_LDFLAGS: "-ObjC -framework GoogleMobileAds -framework UserMessagingPlatform -framework AudioToolbox -framework AVFoundation -framework CFNetwork -framework CoreGraphics -framework CoreMedia -framework CoreTelephony -framework CoreVideo -framework JavaScriptCore -framework MediaPlayer -framework MessageUI -framework MobileCoreServices -framework Network -framework QuartzCore -framework Security -framework StoreKit -framework SystemConfiguration -framework UIKit -framework AppTrackingTransparency -framework AdSupport -weak_framework SafariServices -weak_framework WebKit"
