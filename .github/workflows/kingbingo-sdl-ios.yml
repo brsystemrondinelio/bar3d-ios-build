@@ -169,7 +169,7 @@ jobs:
           set -o pipefail
           cd SuperBingos
           xcodebuild -project xcode/SuperBingos.xcodeproj -scheme SuperBingos -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath ../dd CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ../dd CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- ARCHS=arm64 \
             build > ../xcode.log 2>&1 || {
             grep -hE "error:|Undefined symbols|ld: |duplicate symbol|\", referenced from" ../xcode.log | sed "s#$PWD/##g" | sort -u | head -80; exit 1; }
           tail -1 ../xcode.log
