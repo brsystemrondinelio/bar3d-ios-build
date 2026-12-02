@@ -1,0 +1,82 @@
+# Prova dos anuncios da Yodo1 MAS no SIMULADOR de iPhone (Era do Gelo e Halloween, 02/12/2026).
+# O pacote e um projeto Xcode do simulador com o define ANUNCIO_AUTOTESTE: o proprio jogo abre o video
+# premiado e depois o intersticial; aqui so tocamos no X do anuncio (AXe) e guardamos fotos e registro.
+# Nao assina nem envia nada. So sob pedido.
+name: Anuncio no simulador
+
+on:
+  workflow_dispatch:
+    inputs:
+      pacote:
+        description: "Arquivo em /_build/eradogelo-ios/ (projeto Xcode do simulador)"
+        required: true
+      bundle:
+        description: "Bundle id do app"
+        required: true
+      segundos:
+        default: "420"
+
+permissions:
+  contents: read
+
+jobs:
+  simulador:
+    runs-on: macos-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode mais novo e AXe
+        run: |
+          NOVO=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$NOVO/Contents/Developer"
+          xcodebuild -version
+          brew install cameroncooke/axe/axe > /dev/null 2>&1 || brew install cameroncooke/axe/axe
+          axe --version || true
+
+      - name: Baixar o projeto Xcode do servidor
+        env:
+          CHAVE_BUILD: ${{ secrets.CHAVE_BUILD_ERADOGELO }}
+          PACOTE: ${{ inputs.pacote }}
+        run: |
+          set -e
+          curl -fsSL --retry 3 -H "X-Chave-Build: $CHAVE_BUILD" \
+            -o projeto.tar.gz "https://jogosonline.top/_build/eradogelo-ios/$PACOTE"
+          tar -xzf projeto.tar.gz
+          rm projeto.tar.gz
+          find ios -type f \( -name "*.sh" -o ! -name "*.*" \) -exec chmod +x {} +
+
+      - name: Pods (receita da Sinuca) e frameworks dinamicos no app
+        run: |
+          set -e
+          cd ios
+          sed -i '' $'1s/^\xEF\xBB\xBF//' Podfile
+          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET'\] = '13.0'/IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'/" Podfile
+          sed -i '' "/github.com\/CocoaPods\/Specs.git/d" Podfile
+          set -o pipefail
+          pod install 2>&1 | tail -30
+          ruby ../anuncio_simulador/embutir_pods_dinamicos.rb
+
+      - name: Compilar para o simulador
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/Unity-iPhone.xcworkspace -scheme Unity-iPhone -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=NO ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO EXCLUDED_ARCHS=arm64 build 2>&1 | tee xcode_sim.log | grep -E "error:|BUILD" | tail -40
+          ls dd/Build/Products/*/
+
+      - name: Abrir, deixar o jogo pedir os anuncios e tocar no X
+        env:
+          SEGUNDOS: ${{ inputs.segundos }}
+          BUNDLE: ${{ inputs.bundle }}
+        run: bash anuncio_simulador/roda.sh
+
+      - name: Guardar fotos e registros
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: anuncio_simulador
+          retention-days: 3
+          path: |
+            fotos/
+            xcode_sim.log
