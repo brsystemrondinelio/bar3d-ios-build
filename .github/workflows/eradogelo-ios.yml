@@ -11,6 +11,10 @@ on:
         description: "Arquivo do pacote no servidor (ex.: eradogelo_ios_1.39_43.tar.gz)"
         required: true
         default: "eradogelo_ios_1.39_43.tar.gz"
+      bundle:
+        description: "Bundle id (Era: com.r7developers.eradogelo; Halloween: com.r7games.halloweenmultiplayer). O pacote fica sempre em /_build/eradogelo-ios/"
+        required: true
+        default: "com.r7developers.eradogelo"
 
 permissions:
   contents: read
@@ -20,7 +24,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 90
     env:
-      BUNDLE_ID: com.r7developers.eradogelo
+      BUNDLE_ID: ${{ inputs.bundle }}
       APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.ASC_KEY_ID }}
       APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.ASC_KEY_P8 }}
@@ -52,9 +56,24 @@ jobs:
           find ios -type f \( -name "*.sh" -o ! -name "*.*" \) -exec chmod +x {} +
           ls -l ios/usymtool ios/usymtoolarm64 ios/process_symbols.sh
 
-      - name: Instalar os pods (LevelPlay e adaptador do Unity Ads)
+      - uses: actions/checkout@v4
+        with:
+          path: receita
+
+      - name: Instalar os pods (Yodo1 MAS e Firebase) e embutir os frameworks dinamicos
+        # 1.47 / Halloween 4.1 (02/12/2026): anuncios da LevelPlay para a Yodo1. Receita da Sinuca.
         run: |
-          cd ios && pod install
+          set -e
+          cd ios
+          # BOM do Windows; Yodo1 forca iOS 13 e o Firebase 12 exige 15; repositorio git inteiro de specs estoura o passo.
+          sed -i '' $'1s/^\xEF\xBB\xBF//' Podfile
+          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET'\] = '13.0'/IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'/" Podfile
+          sed -i '' "/github.com\/CocoaPods\/Specs.git/d" Podfile
+          set -o pipefail
+          pod install 2>&1 | tail -40
+          # Sem isto o app fecha ao abrir (AppLovin, Meta, InMobi, Moloco fora do app; Sinuca 1.56).
+          ruby ../receita/anuncio_simulador/embutir_pods_dinamicos.rb
+          echo "ponte Yodo1 no projeto: $(grep -c 'Yodo1MasUnityBridge' Unity-iPhone.xcodeproj/project.pbxproj) linhas"
 
       - name: Assinatura (certificado e perfil na Apple)
         run: |
