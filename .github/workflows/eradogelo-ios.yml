@@ -54,7 +54,7 @@ jobs:
           # O pacote vem do Windows, que nao guarda a permissao de execucao do Mac. Sem isto o
           # Xcode para em "usymtoolarm64: Permission denied" (build de 23/09/2026).
           find ios -type f \( -name "*.sh" -o ! -name "*.*" \) -exec chmod +x {} +
-          ls -l ios/usymtool ios/usymtoolarm64 ios/process_symbols.sh
+          ls -l ios/usymtool ios/usymtoolarm64 ios/process_symbols.sh || true   # o Halloween nao gera o usymtool
 
       - uses: actions/checkout@v4
         with:
@@ -73,6 +73,9 @@ jobs:
           pod install 2>&1 | tail -40
           # Sem isto o app fecha ao abrir (AppLovin, Meta, InMobi, Moloco fora do app; Sinuca 1.56).
           ruby ../receita/anuncio_simulador/embutir_pods_dinamicos.rb
+          # A copia dos frameworks embutidos ficava DEPOIS do "Unity Process symbols" e o Xcode acusava
+          # "Cycle inside Unity-iPhone" (Era 1.47, 02/12/2026): poe a copia logo depois da fase Frameworks.
+          ruby -rxcodeproj -e 'p=Xcodeproj::Project.open("Unity-iPhone.xcodeproj"); t=p.targets.find{|x| x.name=="Unity-iPhone"}; f=t.build_phases.find{|x| x.respond_to?(:name) && x.name=="Embutir pods dinamicos"}; if f; t.build_phases.delete(f); i=t.build_phases.index{|x| x.isa=="PBXFrameworksBuildPhase"}; t.build_phases.insert(i+1,f); end; p.save; puts t.build_phases.map{|x| x.display_name}.join(" | ")'
           echo "ponte Yodo1 no projeto: $(grep -c 'Yodo1MasUnityBridge' Unity-iPhone.xcodeproj/project.pbxproj) linhas"
 
       - name: Assinatura (certificado e perfil na Apple)
