@@ -56,6 +56,11 @@ jobs:
           set -o pipefail
           pod install 2>&1 | tail -30
           ruby ../anuncio_simulador/embutir_pods_dinamicos.rb
+          # So no simulador: o passo "Unity Process symbols" gera o .dSYM e cria ciclo com a copia dos
+          # frameworks embutidos ("Cycle inside Unity-iPhone", 02/12/2026). Simbolos nao fazem falta aqui.
+          ruby -rxcodeproj -e 'p=Xcodeproj::Project.open("Unity-iPhone.xcodeproj"); p.targets.each{|t| t.shell_script_build_phases.select{|f| f.name.to_s =~ /Process symbols/}.each{|f| puts "tirado: #{t.name}: #{f.name}"; f.remove_from_project}}; p.save'
+          echo "ponte Yodo1 no projeto: $(grep -c 'Yodo1MasUnityBridge' Unity-iPhone.xcodeproj/project.pbxproj) linhas"
+          ls Libraries/Plugins/iOS/Yodo1MasUnityBridge/Classes | head -3
 
       - name: Compilar para o simulador
         run: |
