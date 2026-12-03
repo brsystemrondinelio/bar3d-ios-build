@@ -23,6 +23,14 @@ roda() {  # nome, segundos, argumentos
   xcrun simctl terminate "$UDID" com.teste.anuncioab 2> /dev/null
   kill $L
 }
+if [ "$RODADAS" = "trava" ]; then
+  # Trava do intersticial do Cherry: ninguem fecha o anuncio; a trava derruba aos 8 s e o seguinte tem de abrir
+  roda trava_video 150 vezes=4 vigia=8 id=ca-app-pub-3940256099942544/5135589807
+  roda trava_imagem 110 vezes=3 vigia=8
+  roda trava_retrato 110 vezes=3 vigia=8 giro=retrato
+  xcrun simctl shutdown "$UDID"
+  exit 0
+fi
 roda uikit 260 vezes=8
 roda laco 260 vezes=8 laco=sim
 roda retrato 200 vezes=6 giro=retrato

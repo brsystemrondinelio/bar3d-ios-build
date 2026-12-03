@@ -5,6 +5,9 @@ on:
     inputs:
       tipo:
         default: "iPhone 16 Pro"
+      rodadas:
+        description: "todas = comparacao antiga; trava = prova da trava do intersticial do Cherry"
+        default: "todas"
 permissions:
   contents: read
 jobs:
@@ -13,6 +16,7 @@ jobs:
     timeout-minutes: 60
     env:
       TIPO: ${{ inputs.tipo }}
+      RODADAS: ${{ inputs.rodadas }}
     steps:
       - uses: actions/checkout@v4
       - run: |
