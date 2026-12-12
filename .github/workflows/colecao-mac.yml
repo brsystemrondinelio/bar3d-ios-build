@@ -1,0 +1,51 @@
+# Super Slots Classicos (Colecao de Slots, C++20 + SDL3): provas num Mac arm64 do GitHub (o processador do iPhone).
+# Nao contem o jogo nem chaves: o pacote vem do nosso servidor com a chave guardada nos Segredos. So dispara sob pedido.
+# O pacote traz um roteiro (bash) que compila e prova; o registro so mostra o placar e a pasta saida/ (se houver) vira artefato.
+name: Colecao Slots provas no Mac
+
+on:
+  workflow_dispatch:
+    inputs:
+      pacote:
+        description: "Arquivo do pacote no servidor (ex.: colecao_mac_1.tar.gz)"
+        required: true
+      roteiro:
+        description: "Roteiro dentro do pacote (ex.: mac/roda.sh)"
+        default: "mac/roda.sh"
+      brew:
+        description: "Pacotes do brew antes do roteiro (vazio = nenhum)"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Ferramentas
+        env:
+          BREW: ${{ inputs.brew }}
+        run: |
+          uname -m; clang++ --version | head -1; xcodebuild -version | head -1
+          if [ -n "$BREW" ]; then brew install $BREW > brew.log 2>&1 || tail -5 brew.log; fi
+      - name: Baixar e rodar
+        env:
+          CHAVE_BUILD: ${{ secrets.CHAVE_BUILD_CHERRY }}
+          PACOTE: ${{ inputs.pacote }}
+          ROTEIRO: ${{ inputs.roteiro }}
+        run: |
+          set -e
+          curl -fsSL --retry 3 -H "X-Chave-Build: $CHAVE_BUILD" -o p.tar.gz "https://jogosonline.top/_build/cherry-ios/$PACOTE"
+          tar -xzf p.tar.gz
+          rm p.tar.gz
+          bash "$ROTEIRO"
+      - name: Guardar a saida
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: saida
+          path: saida/
+          retention-days: 2
+          if-no-files-found: ignore
