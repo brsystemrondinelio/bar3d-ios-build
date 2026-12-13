@@ -102,7 +102,9 @@ jobs:
           set -o pipefail
           cd SuperSlots
           xcode-project build-ipa --project xcode/SuperSlots.xcodeproj --scheme SuperSlots > ../xcode.log 2>&1 || {
-            grep -hE "error:|Undefined symbols|ld: |duplicate symbol" ../xcode.log /tmp/xcodebuild_logs/*.log | sed "s#$PWD/##g" | sort -u | head -60; exit 1; }
+            grep -hE "error:|Undefined symbols|ld: |duplicate symbol" ../xcode.log /tmp/xcodebuild_logs/*.log | sed "s#$PWD/##g" | sort -u | head -60
+            echo "--- fim do xcode.log"; tail -60 ../xcode.log | sed "s#$PWD/##g"
+            for f in /tmp/xcodebuild_logs/*.log; do echo "--- fim de $f"; tail -40 "$f" | sed "s#$PWD/##g"; done; exit 1; }
           IPA=$(ls build/ios/ipa/*.ipa | head -1)
           ls -l "$IPA" | awk '{printf "Tamanho do .ipa: %.1f MB\n", $5/1048576}'
 
