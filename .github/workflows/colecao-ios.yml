@@ -21,6 +21,9 @@ on:
       aparelhos:
         description: "So no simulador: aparelhos separados por ;"
         default: "iPhone 16 Pro;iPad Pro 13-inch (M4)"
+      servidor:
+        description: "Servidor v2 do app (https://.../v2/); vazio = joga sem servidor"
+        default: ""
 
 permissions:
   contents: read
@@ -34,6 +37,7 @@ jobs:
       DESTINO: ${{ inputs.destino }}
       BUILD: ${{ inputs.build }}
       APARELHOS: ${{ inputs.aparelhos }}
+      SERVIDOR: ${{ inputs.servidor }}
     steps:
       - name: Xcode 26
         run: |
@@ -68,7 +72,7 @@ jobs:
           set -e
           cd SuperSlots
           cmake -G Xcode -B xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES=arm64 \
-                -DKB_BUILD="$BUILD" > cmake.log 2>&1 || { grep -A6 -E "CMake Error" cmake.log | head -60; exit 1; }
+                -DKB_BUILD="$BUILD" ${SERVIDOR:+-DKB_SERVIDOR="$SERVIDOR"} > cmake.log 2>&1 || { grep -A6 -E "CMake Error" cmake.log | head -60; exit 1; }
           grep "Super Slots" cmake.log
 
       - name: Ferramentas de assinatura e envio
