@@ -2,6 +2,7 @@
 # Nao contem o jogo nem chaves: o pacote vem do nosso servidor com a chave guardada nos Segredos. So dispara sob pedido.
 #   destino = simulador    compila sem assinar, abre no iPhone e no iPad simulados e guarda as fotos
 #   destino = testflight   anuncios de TESTE do Google, assina e envia ao TestFlight (grupo interno; nao vai a revisao)
+#   destino = loja         anuncios REAIS da R7 e servidor de PRODUCAO (so com a confirmacao LOJA): o build que vai a App Store
 name: Super Slots iPhone
 
 on:
@@ -13,7 +14,7 @@ on:
       destino:
         description: "Para onde vai o build"
         type: choice
-        options: [simulador, testflight]
+        options: [simulador, testflight, loja]
         default: simulador
       build:
         description: "Numero do build (sempre acima do ultimo enviado)"
@@ -23,6 +24,9 @@ on:
         default: "iPhone 16 Pro;iPad Pro 13-inch (M4)"
       servidor:
         description: "Servidor v2 do app (https://.../v2/); vazio = joga sem servidor"
+        default: ""
+      confirmacao:
+        description: "So para destino=loja: escreva LOJA"
         default: ""
 
 permissions:
@@ -38,11 +42,14 @@ jobs:
       BUILD: ${{ inputs.build }}
       APARELHOS: ${{ inputs.aparelhos }}
       SERVIDOR: ${{ inputs.servidor }}
+      CONFIRMACAO: ${{ inputs.confirmacao }}
     steps:
       - name: Xcode 26
         run: |
           NOVO=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           sudo xcode-select -s "$NOVO/Contents/Developer"
+          if [ "$DESTINO" = loja ] && [ "$CONFIRMACAO" != LOJA ]; then echo "destino loja sem a confirmacao"; exit 1; fi
+          if [ "$DESTINO" = loja ] && { [ -z "$SERVIDOR" ] || echo "$SERVIDOR" | grep -q teste; }; then echo "loja precisa do servidor de producao"; exit 1; fi
           xcodebuild -version
           cmake --version | head -1
           echo "SDK=$([ "$DESTINO" = simulador ] && echo iphonesimulator || echo iphoneos)" >> "$GITHUB_ENV"
@@ -71,8 +78,9 @@ jobs:
         run: |
           set -e
           cd SuperSlots
+          REAIS=OFF; [ "$DESTINO" = loja ] && REAIS=ON
           cmake -G Xcode -B xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES=arm64 \
-                -DKB_BUILD="$BUILD" ${SERVIDOR:+-DKB_SERVIDOR="$SERVIDOR"} > cmake.log 2>&1 || { grep -A6 -E "CMake Error" cmake.log | head -60; exit 1; }
+                -DKB_BUILD="$BUILD" -DANUNCIOS_REAIS=$REAIS ${SERVIDOR:+-DKB_SERVIDOR="$SERVIDOR"} > cmake.log 2>&1 || { grep -A6 -E "CMake Error" cmake.log | head -60; exit 1; }
           grep "Super Slots" cmake.log
 
       - name: Ferramentas de assinatura e envio
