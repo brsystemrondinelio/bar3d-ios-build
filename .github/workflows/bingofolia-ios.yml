@@ -1,0 +1,184 @@
+# Bingo Folia (C++20 + SDL3) no iPhone e no iPad, compilado num Mac do GitHub. Nao contem o jogo nem chaves: o pacote vem do
+# nosso servidor com a chave guardada nos Segredos. So dispara sob pedido.
+#   destino = simulador    compila sem assinar e joga nos aparelhos simulados (um Mac por aparelho e caso, em paralelo)
+#   destino = compila      o mesmo build do iPhone de verdade (Release), sem assinar nem enviar: so prova que compila
+#   destino = testflight   assina e envia ao TestFlight (nao vai a revisao)
+# So existe build de TESTE: a loja nao cobra e o servidor so pode ser o de teste. O build da loja ainda nao existe.
+name: Bingo Folia iPhone
+
+on:
+  workflow_dispatch:
+    inputs:
+      pacote:
+        description: "Arquivo do pacote no servidor (ex.: bingofolia_ios_1.tar.gz)"
+        required: true
+      destino:
+        description: "Para onde vai o build"
+        type: choice
+        options: [simulador, compila, testflight]
+        default: simulador
+      build:
+        description: "Numero do build (sempre acima do ultimo enviado)"
+        default: "1"
+      aparelhos:
+        description: "So no simulador: lista JSON"
+        default: '["iPhone 16 Pro", "iPad Pro 13-inch (M4)"]'
+      casos:
+        description: "So no simulador: lista JSON (maquinas, som, salas)"
+        default: '["maquinas", "salas"]'
+      servidor:
+        description: "Endereco do servidor (so aceita o de teste)"
+        default: "https://jogosonline.top/bingofolia-teste/v2/"
+
+permissions:
+  contents: read
+
+env:
+  BUNDLE_ID: com.r7developers.bingofolia
+  DESTINO: ${{ inputs.destino }}
+  BUILD: ${{ inputs.build }}
+  SERVIDOR: ${{ inputs.servidor }}
+
+jobs:
+  ios:
+    name: ${{ inputs.destino }} ${{ inputs.destino == 'simulador' && matrix.caso || '' }} ${{ inputs.destino == 'simulador' && matrix.aparelho || '' }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        aparelho: ${{ fromJSON(inputs.destino == 'simulador' && inputs.aparelhos || '["nenhum"]') }}
+        caso: ${{ fromJSON(inputs.destino == 'simulador' && inputs.casos || '["nenhum"]') }}
+    steps:
+      - name: Conferir o pedido
+        run: |
+          if [ "$SERVIDOR" != "https://jogosonline.top/bingofolia-teste/v2/" ]; then echo "so com o servidor de teste"; exit 1; fi
+          if ! echo "$BUILD" | grep -Eq '^[0-9]+$'; then echo "numero do build invalido"; exit 1; fi
+
+      - name: Xcode 26
+        run: |
+          NOVO=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$NOVO/Contents/Developer"
+          xcodebuild -version
+
+      - name: Baixar o pacote do servidor
+        env:
+          CHAVE_BUILD: ${{ secrets.CHAVE_BUILD_CHERRY }}
+          PACOTE: ${{ inputs.pacote }}
+        run: |
+          set -e
+          curl -fsSL --retry 3 -H "X-Chave-Build: $CHAVE_BUILD" -o projeto.tar.gz "https://jogosonline.top/_build/cherry-ios/$PACOTE"
+          tar -xzf projeto.tar.gz
+          rm projeto.tar.gz
+          ls BingoFolia
+
+      - name: Bibliotecas de terceiros (SHA conferido) e as 10 maquinas
+        run: |
+          set -e
+          cd BingoFolia
+          SDK=iphoneos; [ "$DESTINO" = simulador ] && SDK=iphonesimulator
+          bash ios/baixa_terceiros.sh "$PWD/terceiros_ios"
+          bash ios/compila_sdl.sh "$PWD/terceiros_ios" $SDK
+          bash ios/compila_jogos.sh "$PWD/jogos" $SDK "$PWD/terceiros_ios"
+
+      - name: Projeto Xcode (CMake)
+        run: |
+          set -e
+          cd BingoFolia
+          SDK=iphoneos; [ "$DESTINO" = simulador ] && SDK=iphonesimulator
+          cmake -G Xcode -B xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES=arm64 \
+                -DKB_BUILD="$BUILD" -DKB_SERVIDOR="$SERVIDOR" > cmake.log 2>&1 || { grep -A6 -E "CMake Error" cmake.log | head -60; exit 1; }
+          grep "Bingo Folia" cmake.log
+
+      - name: Compilar para o simulador
+        if: inputs.destino == 'simulador'
+        run: |
+          set -o pipefail
+          cd BingoFolia
+          xcodebuild -project xcode/BingoFolia.xcodeproj -scheme BingoFolia -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ../dd CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- ARCHS=arm64 \
+            build > ../xcode.log 2>&1 || {
+            grep -hE "error:|Undefined symbols|ld: |duplicate symbol|\", referenced from" ../xcode.log | sed "s#$PWD/##g" | sort -u | head -80; exit 1; }
+          tail -1 ../xcode.log
+          du -sm "$(find .. -name BingoFolia.app -maxdepth 8 | head -1)"
+
+      - name: Jogar no simulador e fotografar
+        if: inputs.destino == 'simulador'
+        env:
+          APARELHO: ${{ matrix.aparelho }}
+          CASO: ${{ matrix.caso }}
+        run: |
+          APP=$(find "$PWD" -name BingoFolia.app -maxdepth 8 | head -1)
+          python3 BingoFolia/ios/cenas.py --onde simulador --aparelho "$APARELHO" --caso "$CASO" --saida "$PWD/fotos" --app "$APP"
+
+      - name: Guardar as fotos e os diarios
+        if: always() && inputs.destino == 'simulador'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fotos-${{ matrix.caso }}-${{ matrix.aparelho }}
+          path: fotos/
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Compilar para o iPhone sem assinar
+        if: inputs.destino == 'compila'
+        run: |
+          set -o pipefail
+          cd BingoFolia
+          xcodebuild -project xcode/BingoFolia.xcodeproj -scheme BingoFolia -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath ../dd CODE_SIGNING_ALLOWED=NO build > ../xcode.log 2>&1 || {
+            grep -hE "error:|Undefined symbols|ld: |duplicate symbol|\", referenced from" ../xcode.log | sed "s#$PWD/##g" | sort -u | head -80; exit 1; }
+          tail -1 ../xcode.log
+          APP=$(find .. -name BingoFolia.app -maxdepth 8 | head -1)
+          bash ios/confere_app.sh "$APP" "$BUILD" "$SERVIDOR"
+          mkdir Payload && cp -R "$APP" Payload/ && zip -qr teste.ipa Payload
+          ls -l teste.ipa | awk '{printf "Tamanho do .ipa (sem assinatura): %.1f MB\n", $5/1048576}'
+
+      - name: Ferramentas de assinatura e envio
+        if: inputs.destino == 'testflight'
+        run: |
+          python3 -m venv "$HOME/cm"
+          "$HOME/cm/bin/pip" install --quiet codemagic-cli-tools
+          echo "$HOME/cm/bin" >> "$GITHUB_PATH"
+
+      - name: Assinatura (certificado e perfil na Apple)
+        if: inputs.destino == 'testflight'
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.ASC_KEY_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.ASC_KEY_P8 }}
+          CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+        run: |
+          set -e
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles --project BingoFolia/xcode/BingoFolia.xcodeproj
+
+      - name: Compilar o .ipa
+        if: inputs.destino == 'testflight'
+        run: |
+          set -o pipefail
+          cd BingoFolia
+          xcode-project build-ipa --project xcode/BingoFolia.xcodeproj --scheme BingoFolia > ../xcode.log 2>&1 || {
+            grep -hE "error:|Undefined symbols|ld: |duplicate symbol" ../xcode.log /tmp/xcodebuild_logs/*.log | sed "s#$PWD/##g" | sort -u | head -60; exit 1; }
+          tail -3 ../xcode.log
+
+      - name: Conferir o que esta dentro do .ipa (loja de teste, servidor de teste, versao, tamanho)
+        if: inputs.destino == 'testflight'
+        run: |
+          set -e
+          IPA=$(ls BingoFolia/build/ios/ipa/*.ipa | head -1)
+          rm -rf abre && mkdir abre && unzip -q "$IPA" -d abre
+          bash BingoFolia/ios/confere_app.sh "$(ls -d abre/Payload/*.app | head -1)" "$BUILD" "$SERVIDOR"
+          codesign --verify --deep --strict "$(ls -d abre/Payload/*.app | head -1)"
+          ls -l "$IPA" | awk '{printf "Tamanho do .ipa: %.1f MB\n", $5/1048576}'
+
+      - name: Enviar ao TestFlight
+        if: inputs.destino == 'testflight'
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.ASC_KEY_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          app-store-connect publish --path BingoFolia/build/ios/ipa/*.ipa
