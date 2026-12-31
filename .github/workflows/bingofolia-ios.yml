@@ -5,7 +5,8 @@
 #   destino = testflight   assina e envia ao TestFlight (nao vai a revisao)
 #   loja = teste           a loja de mentira (nao cobra)
 #   loja = sandbox         a loja da Apple de verdade (StoreKit 2); no TestFlight a Apple nao cobra
-# As duas so com o servidor de TESTE. O build da App Store (servidor de producao) ainda nao existe.
+# Essas duas so com o servidor de TESTE.
+#   loja = loja            a loja da Apple com o servidor de PRODUCAO: o build da App Store (no TestFlight tambem nao cobra)
 name: Bingo Folia iPhone
 
 on:
@@ -31,11 +32,11 @@ on:
       loja:
         description: "A loja do build"
         type: choice
-        options: [teste, sandbox]
+        options: [teste, sandbox, loja]
         default: teste
       servidor:
-        description: "Endereco do servidor (so aceita o de teste)"
-        default: "https://jogosonline.top/bingofolia-teste/v2/"
+        description: "Endereco do servidor (vazio = o certo para a loja escolhida)"
+        default: ""
 
 permissions:
   contents: read
@@ -44,7 +45,7 @@ env:
   BUNDLE_ID: com.r7developers.bingofolia
   DESTINO: ${{ inputs.destino }}
   BUILD: ${{ inputs.build }}
-  SERVIDOR: ${{ inputs.servidor }}
+  SERVIDOR: ${{ inputs.servidor || (inputs.loja == 'loja' && 'https://jogosonline.top/bingofolia/v2/' || 'https://jogosonline.top/bingofolia-teste/v2/') }}
   LOJA: ${{ inputs.loja }}
 
 jobs:
@@ -60,7 +61,8 @@ jobs:
     steps:
       - name: Conferir o pedido
         run: |
-          if [ "$SERVIDOR" != "https://jogosonline.top/bingofolia-teste/v2/" ]; then echo "so com o servidor de teste"; exit 1; fi
+          CERTO=https://jogosonline.top/bingofolia-teste/v2/; [ "$LOJA" = loja ] && CERTO=https://jogosonline.top/bingofolia/v2/
+          if [ "$SERVIDOR" != "$CERTO" ]; then echo "a loja $LOJA nao combina com esse servidor"; exit 1; fi
           if ! echo "$BUILD" | grep -Eq '^[0-9]+$'; then echo "numero do build invalido"; exit 1; fi
 
       - name: Xcode 26
@@ -172,7 +174,7 @@ jobs:
             grep -hE "error:|Undefined symbols|ld: |duplicate symbol" ../xcode.log /tmp/xcodebuild_logs/*.log | sed "s#$PWD/##g" | sort -u | head -60; exit 1; }
           tail -3 ../xcode.log
 
-      - name: Conferir o que esta dentro do .ipa (loja, servidor de teste, versao, tamanho)
+      - name: Conferir o que esta dentro do .ipa (loja, servidor, versao, tamanho)
         if: inputs.destino == 'testflight'
         run: |
           set -e
